@@ -1,119 +1,103 @@
-import { appendFileSync, existsSync, readFileSync } from 'fs';
-import { median, Observation, TokenRange } from './predict';
+// measure runs and score the predictions
+import { appendFileSync, existsSync, readFileSync } from 'fs'; // read and append log files
+import { median, Observation, TokenRange } from './predict'; // shared prediction types
 
-/**
- * Measuring runs: what each proof attempt cost, whether Lean accepted it, and
- * how good the prediction made before it was. The prediction is itself
- * scored, so the system's own forecasts become one of the things evaluated.
- */
-
-/** One proof attempt, written as a line of .clean-lean/cost-history.jsonl. */
-export interface CostSample extends Observation {
-	time: string;
-	/** What produced the run, e.g. "regression". */
-	source: string;
-	/** The model asked for; differs from modelId when a fallback served the call. */
-	requested: string;
-	provider: string;
-	file: string;
-	line: number;
-	name: string;
-	/** Prediction made for the requested model before the call. */
-	predicted: TokenRange;
-	/** Predicted chance of passing, made before the call. */
-	pPass: number;
-	inputTokens: number;
-	outputTokens: number;
-	costUsd: number;
-	passed: boolean;
+export interface CostSample extends Observation { // one logged proof attempt
+	time: string; // when the call happened
+	source: string; // what made the run
+	requested: string; // model we asked for
+	provider: string; // lab that served it
+	file: string; // lean file attempted
+	line: number; // line of its sorry
+	name: string; // declaration attempted
+	predicted: TokenRange; // prediction made before the call
+	pPass: number; // predicted chance of passing
+	inputTokens: number; // tokens sent
+	outputTokens: number; // tokens written
+	costUsd: number; // dollars spent
+	passed: boolean; // did lean accept it
 }
 
-/** Read a JSON-lines file, skipping blank or broken lines. A missing file reads as empty. */
+// read a file of json lines
 export function readJsonl<T>(path: string): T[] {
-	if (!existsSync(path)) {
-		return [];
+	if (!existsSync(path)) { // no file yet
+		return []; // means nothing logged
 	}
 	return readFileSync(path, 'utf8')
-		.split('\n')
+		.split('\n') // one record per line
 		.flatMap(line => {
-			if (!line.trim()) {
+			if (!line.trim()) { // skip blank lines
 				return [];
 			}
 			try {
-				return [JSON.parse(line) as T];
+				return [JSON.parse(line) as T]; // parse the record
 			} catch {
-				return [];
+				return []; // skip broken lines
 			}
 		});
 }
 
-/** An onSample handler that appends each sample as one JSON line. */
+// append each sample as a line
 export function sampleLogger(path: string): (s: CostSample) => void {
-	return s => appendFileSync(path, JSON.stringify(s) + '\n');
+	return s => appendFileSync(path, JSON.stringify(s) + '\n'); // one json line per sample
 }
 
-export interface ModelReport {
-	modelId: string;
-	runs: number;
-	passed: number;
-	passRate: number;
-	totalUsd: number;
-	/** Total spend over proofs that compiled; Infinity when none did. */
-	usdPerSolved: number;
-	medianTokens: number;
-	/** Runs on this model that were asked for this model, so their prediction can be scored. */
-	scored: number;
-	/** Mean of ln(actual / predicted median): above 0 means predictions run low. */
-	bias?: number;
-	/** exp(median |ln(actual / predicted median)|): 1 is perfect, 2 means typically off by a factor of 2. */
-	errorFactor?: number;
-	/** Share of runs inside the predicted low-high band; about 0.68 when well calibrated. */
-	bandCoverage?: number;
-	/** Mean of (pPass - outcome)^2; 0.25 is what always guessing 0.5 scores, lower is better. */
-	brier?: number;
+export interface ModelReport { // results for one model
+	modelId: string; // which model
+	runs: number; // attempts made
+	passed: number; // attempts lean accepted
+	passRate: number; // share that passed
+	totalUsd: number; // dollars spent
+	usdPerSolved: number; // dollars per passing proof
+	medianTokens: number; // typical tokens per attempt
+	scored: number; // runs whose prediction we score
+	bias?: number; // above zero means guesses low
+	errorFactor?: number; // typical miss as a multiple
+	bandCoverage?: number; // share inside the predicted range
+	brier?: number; // pass guess error lower better
 }
 
-/** Per-model cost, success and prediction quality, cheapest per solved proof first. */
+// per model results cheapest first
 export function summarize(samples: readonly CostSample[]): ModelReport[] {
-	const byModel = groupBy(samples, s => s.modelId);
+	const byModel = groupBy(samples, s => s.modelId); // runs grouped by model
 	const reports = [...byModel].map(([modelId, runs]): ModelReport => {
-		const passed = runs.filter(r => r.passed).length;
-		const totalUsd = runs.reduce((s, r) => s + r.costUsd, 0);
-		// A fallback run was predicted for another model, so it does not score this one.
-		const scored = runs.filter(r => r.requested === r.modelId && r.tokens > 0 && r.predicted?.median > 0);
-		const logErr = scored.map(r => Math.log(r.tokens / r.predicted.median));
+		const passed = runs.filter(r => r.passed).length; // passing attempts
+		const totalUsd = runs.reduce((s, r) => s + r.costUsd, 0); // total spend
+		const scored = runs.filter(r => r.requested === r.modelId && r.tokens > 0 && r.predicted?.median > 0); // skip fallback runs
+		const logErr = scored.map(r => Math.log(r.tokens / r.predicted.median)); // log miss per run
 		return {
-			modelId,
-			runs: runs.length,
-			passed,
-			passRate: passed / runs.length,
-			totalUsd,
-			usdPerSolved: passed ? totalUsd / passed : Infinity,
-			medianTokens: median(runs.map(r => r.tokens)),
-			scored: scored.length,
+			modelId, // which model
+			runs: runs.length, // attempts
+			passed, // passes
+			passRate: passed / runs.length, // pass share
+			totalUsd, // spend
+			usdPerSolved: passed ? totalUsd / passed : Infinity, // infinite when none passed
+			medianTokens: median(runs.map(r => r.tokens)), // typical tokens
+			scored: scored.length, // scored runs
 			...(scored.length
 				? {
-					bias: logErr.reduce((s, x) => s + x, 0) / logErr.length,
-					errorFactor: Math.exp(median(logErr.map(Math.abs))),
-					bandCoverage: scored.filter(r => r.tokens >= r.predicted.low && r.tokens <= r.predicted.high).length / scored.length,
-					brier: scored.reduce((s, r) => s + (r.pPass - (r.passed ? 1 : 0)) ** 2, 0) / scored.length,
+					bias: logErr.reduce((s, x) => s + x, 0) / logErr.length, // average log miss
+					errorFactor: Math.exp(median(logErr.map(Math.abs))), // typical miss size
+					bandCoverage: scored.filter(r => r.tokens >= r.predicted.low && r.tokens <= r.predicted.high).length / scored.length, // about two thirds is good
+					brier: scored.reduce((s, r) => s + (r.pPass - (r.passed ? 1 : 0)) ** 2, 0) / scored.length, // coin flip scores a quarter
 				}
-				: {}),
+				: {}), // nothing to score yet
 		};
 	});
-	return reports.sort((a, b) => a.usdPerSolved - b.usdPerSolved || b.passRate - a.passRate);
+	return reports.sort((a, b) => a.usdPerSolved - b.usdPerSolved || b.passRate - a.passRate); // cheapest per solve first
 }
 
+// group items by a key
 function groupBy<T>(xs: readonly T[], key: (x: T) => string): Map<string, T[]> {
-	const m = new Map<string, T[]>();
-	for (const x of xs) {
-		const k = key(x);
-		const list = m.get(k);
-		if (list) {
-			list.push(x);
+	const m = new Map<string, T[]>(); // key to items
+	for (const x of xs) { // each item
+		const k = key(x); // its key
+		const list = m.get(k); // existing group
+		if (list) { // group exists
+			list.push(x); // add to it
 		} else {
-			m.set(k, [x]);
+			m.set(k, [x]); // start a new group
 		}
 	}
-	return m;
+	return m; // all groups
 }
