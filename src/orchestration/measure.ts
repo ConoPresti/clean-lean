@@ -1,6 +1,5 @@
 import { appendFileSync, existsSync, readFileSync } from 'fs';
 import { median, Observation, TokenRange } from './predict';
-import { CallRecord } from './router';
 
 /**
  * Measuring runs: what each proof attempt cost, whether Lean accepted it, and
@@ -103,27 +102,6 @@ export function summarize(samples: readonly CostSample[]): ModelReport[] {
 		};
 	});
 	return reports.sort((a, b) => a.usdPerSolved - b.usdPerSolved || b.passRate - a.passRate);
-}
-
-export interface CallReport {
-	modelId: string;
-	provider: string;
-	calls: number;
-	failed: number;
-	totalUsd: number;
-	medianLatencyMs: number;
-}
-
-/** Per-model reliability from the call log: how often each lab's model failed, how slow it was, what it cost. */
-export function summarizeCalls(records: readonly CallRecord[]): CallReport[] {
-	return [...groupBy(records, r => r.modelId)].map(([modelId, rs]) => ({
-		modelId,
-		provider: rs[0].provider,
-		calls: rs.length,
-		failed: rs.filter(r => !r.ok).length,
-		totalUsd: rs.reduce((s, r) => s + r.costUsd, 0),
-		medianLatencyMs: median(rs.map(r => r.latencyMs)),
-	}));
 }
 
 function groupBy<T>(xs: readonly T[], key: (x: T) => string): Map<string, T[]> {

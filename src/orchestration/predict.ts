@@ -5,19 +5,19 @@ import { Sorry } from './sorries';
  * Predict the tokens, dollars and chance of success of filling a sorry, before
  * spending anything, and learn from each run that is logged.
  *
- * Ported from Patrick's lean_cost.py. A cheap heuristic gives a raw guess h
- * per sorry. Past runs give the log ratios r = ln(actual / h); with their mean
- * mu and spread sigma the prediction is h * exp(mu + k * sigma) for
- * k = -1, 0, 1. Changes from the script: calibration is kept per model (each
- * lab and model spends differently), dollars come from each model's prices in
- * config/models.json, totals use the expected value rather than the sum of
- * medians, and a pass probability is predicted too so that it can be scored.
+ * A cheap heuristic gives a raw guess h per sorry. Past runs give the log
+ * ratios r = ln(actual / h); with their mean mu and spread sigma the typical
+ * run is h * exp(mu) and the range is h * exp(mu -/+ sigma). Calibration is
+ * kept per model, since each lab and model spends differently, and dollars use
+ * each model's prices from config/models.json. The heuristic and the
+ * log-ratio calibration follow the lean_cost.py sketch on the "Measuring &
+ * Predicting Cost" page.
  */
 
-/** Patrick's uncalibrated starting guess: total tokens of an agent session on a small proof. */
+/** Uncalibrated starting guess: total tokens of an agent session on a small proof. */
 export const BASE_TOKENS = 150_000;
 
-/** Patrick's floor on sigma. Rerunning the same task alone moves ln(tokens) by about this much. */
+/** Floor on sigma: rerunning the same task alone moves ln(tokens) by about this much. */
 export const MIN_SIGMA = 0.25;
 
 /** sigma while there are too few runs to measure it. */
@@ -31,7 +31,7 @@ export const DEFAULT_OUTPUT_SHARE = 0.03;
 
 const HARD = /[∀∃∑∏∫]|Tendsto|Continuous|induction|cases/g;
 
-/** Patrick's heuristic: longer declarations, harder-looking ones and bigger files cost more. */
+/** Longer declarations, harder-looking ones and bigger files cost more. */
 export function heuristicTokens(context: string, fileLength: number, base = BASE_TOKENS): number {
 	const hard = context.match(HARD)?.length ?? 0;
 	return base * (1 + context.length / 600 + 0.25 * hard + fileLength / 40_000);

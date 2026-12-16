@@ -2,10 +2,10 @@ import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { basename, join } from 'path';
 import * as vscode from 'vscode';
 import { runRegression } from './orchestration/lean';
-import { CostSample, readJsonl, sampleLogger, summarize, summarizeCalls } from './orchestration/measure';
+import { CostSample, readJsonl, sampleLogger, summarize } from './orchestration/measure';
 import { estimateModel } from './orchestration/predict';
 import { ModelRegistry } from './orchestration/registry';
-import { CallRecord, jsonlLogger, Orchestrator } from './orchestration/router';
+import { jsonlLogger, Orchestrator } from './orchestration/router';
 import { findSorries, Sorry } from './orchestration/sorries';
 import { planSwarm, SwarmNode } from './orchestration/swarm';
 
@@ -197,7 +197,7 @@ async function sorriesToEstimate(): Promise<Sorry[] | undefined> {
 	return picked?.flatMap(u => findSorries(readFileSync(u.fsPath, 'utf8'), basename(u.fsPath)));
 }
 
-/** Patrick's estimate-only mode, for every chosen model at once. Spends nothing. */
+/** Predict the cost of every sorry on every chosen model. Spends nothing. */
 async function estimateCost(context: vscode.ExtensionContext) {
 	const registry = loadRegistry(context);
 	const sorries = await sorriesToEstimate();
@@ -244,34 +244,22 @@ async function estimateCost(context: vscode.ExtensionContext) {
 function costReport(context: vscode.ExtensionContext) {
 	const dir = logDir(context);
 	const samples = readJsonl<CostSample>(join(dir, 'cost-history.jsonl'));
-	const calls = readJsonl<CallRecord>(join(dir, 'calls.jsonl'));
 	output.clear();
 	output.show();
-	if (!samples.length && !calls.length) {
+	if (!samples.length) {
 		output.appendLine(`Nothing logged yet in ${dir}. Run the Lean regression set first.`);
 		return;
 	}
-	if (samples.length) {
-		output.appendLine(`Proof attempts (${samples.length}), cheapest per solved proof first`);
-		for (const r of summarize(samples)) {
+	output.appendLine(`Proof attempts (${samples.length}), cheapest per solved proof first`);
+	for (const r of summarize(samples)) {
+		output.appendLine(
+			`  ${r.modelId.padEnd(14)} ${r.passed}/${r.runs} passed, ${usd(r.totalUsd)} spent, ${usd(r.usdPerSolved)} per solved, median ${tok(r.medianTokens)} tokens`,
+		);
+		if (r.scored) {
+			const bias = r.bias! >= 0 ? 'predictions run low' : 'predictions run high';
 			output.appendLine(
-				`  ${r.modelId.padEnd(14)} ${r.passed}/${r.runs} passed, ${usd(r.totalUsd)} spent, ${usd(r.usdPerSolved)} per solved, median ${tok(r.medianTokens)} tokens`,
-			);
-			if (r.scored) {
-				const bias = r.bias! >= 0 ? 'predictions run low' : 'predictions run high';
-				output.appendLine(
-					`    prediction over ${r.scored} runs: typically off by x${r.errorFactor!.toFixed(2)} (${bias}), ` +
-						`${Math.round(r.bandCoverage! * 100)}% inside the band (aim ~68%), Brier ${r.brier!.toFixed(3)} (0.25 = coin flip)`,
-				);
-			}
-		}
-	}
-	if (calls.length) {
-		output.appendLine('');
-		output.appendLine(`Calls (${calls.length}) by model`);
-		for (const c of summarizeCalls(calls)) {
-			output.appendLine(
-				`  ${c.modelId.padEnd(14)} ${c.provider}: ${c.calls} calls, ${c.failed} failed, ${usd(c.totalUsd)}, median ${Math.round(c.medianLatencyMs)} ms`,
+				`    prediction over ${r.scored} runs: typically off by x${r.errorFactor!.toFixed(2)} (${bias}), ` +
+					`${Math.round(r.bandCoverage! * 100)}% inside the band (aim ~68%), Brier ${r.brier!.toFixed(3)} (0.25 = coin flip)`,
 			);
 		}
 	}

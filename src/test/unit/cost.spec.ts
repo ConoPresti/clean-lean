@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { runRegression } from '../../orchestration/lean';
-import { CostSample, readJsonl, summarize, summarizeCalls } from '../../orchestration/measure';
+import { CostSample, readJsonl, summarize } from '../../orchestration/measure';
 import {
 	BASE_TOKENS,
 	calibrate,
@@ -21,7 +21,7 @@ import {
 	usdPerToken,
 } from '../../orchestration/predict';
 import { ModelConfig, ModelRegistry } from '../../orchestration/registry';
-import { CallRecord, Orchestrator } from '../../orchestration/router';
+import { Orchestrator } from '../../orchestration/router';
 import { blankCommentsAndStrings, findSorries } from '../../orchestration/sorries';
 import { CompletionRequest, CompletionResult, ProviderAdapter } from '../../orchestration/types';
 
@@ -57,8 +57,8 @@ test('findSorries gives the line and enclosing declaration of each sorry, skippi
 	assert.ok(found.every(s => s.file === 'Sample.lean' && s.fileLength === LEAN.length));
 });
 
-test('heuristics match the output of Patrick\'s lean_cost.py on the same file', () => {
-	// python: [find_sorries("Sample.lean")] with the script from the Notion page
+test('heuristicTokens gives the same numbers as the lean_cost.py sketch it starts from', () => {
+	// python: [find_sorries("Sample.lean")] with the sketch on the Notion page
 	const python = [258691.25, 165941.24999999997, 241441.25, 161691.25, 158441.24999999997];
 	const ours = findSorries(LEAN).map(s => heuristicTokens(s.context, s.fileLength));
 	ours.forEach((h, i) => close(h, python[i]));
@@ -168,14 +168,6 @@ test('summarize ranks models by cost per solved proof, with no solves last', () 
 	]).map(r => r.modelId);
 	assert.deepEqual(order, ['cheap', 'dear', 'none']);
 	assert.equal(summarize([sample({ passed: false })])[0].usdPerSolved, Infinity);
-});
-
-test('summarizeCalls reports failures, spend and latency per model', () => {
-	const rec = (modelId: string, ok: boolean, latencyMs: number, costUsd: number): CallRecord => ({
-		id: 1, time: '', requested: modelId, modelId, provider: 'p', model: modelId, inputTokens: 0, outputTokens: 0, costUsd, latencyMs, ok,
-	});
-	const [c] = summarizeCalls([rec('a', true, 100, 0.5), rec('a', false, 300, 0), rec('a', true, 200, 0.25)]);
-	assert.deepEqual(c, { modelId: 'a', provider: 'p', calls: 3, failed: 1, totalUsd: 0.75, medianLatencyMs: 200 });
 });
 
 test('readJsonl skips blank and broken lines and reads a missing file as empty', () => {

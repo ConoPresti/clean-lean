@@ -1,9 +1,8 @@
 /**
- * Find each `sorry` in a Lean file and the declaration it sits in.
- *
- * Ported from Patrick's lean_cost.py (Notion: "Measuring & Predicting Cost -
- * Patrick"). Two changes: nested block comments are handled, and string
- * literals are blanked too, so a "sorry" or "--" inside a string is ignored.
+ * Find each `sorry` in a Lean file and the declaration it sits in: the units
+ * that cost is predicted and measured for. Comments (nested block comments
+ * included) and string literals are blanked first, so a "sorry" inside them
+ * is not counted.
  */
 
 export interface Sorry {

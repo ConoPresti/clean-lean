@@ -20,10 +20,9 @@ small Lean regression set to check models with.
 | `src/orchestration/swarm.ts` | Builds the confirmation manager, sub-managers M1..Mk and worker pools from config; `fanOut` runs a worker pool with a concurrency limit. |
 | `src/orchestration/lean.ts` | Checks answers with the Lean compiler and runs the regression set, logging a cost prediction before each call next to the result. |
 | `src/orchestration/sorries.ts` | Finds each `sorry` in a Lean file and the declaration it sits in. |
-| `src/orchestration/predict.ts` | Predicts tokens, dollars and the chance of passing per sorry and per model, calibrated from past runs (port of Patrick's `lean_cost.py`). |
+| `src/orchestration/predict.ts` | Predicts tokens, dollars and the chance of passing per sorry and per model, calibrated from past runs. |
 | `src/orchestration/measure.ts` | Scores runs: pass rate, dollars per solved proof, and how good the predictions were. |
 | `bench/lean/` | The Lean regression problems. |
-| `docs/measuring-and-predicting-cost.md` | Research notes behind the cost prediction and measurement, and how they map to the code. |
 
 ## Commands
 
@@ -31,7 +30,7 @@ small Lean regression set to check models with.
 - **cLEAN: Test provider connections**: one short call per chosen model (costs a little).
 - **cLEAN: Run Lean regression set**: sends each problem to each chosen model and checks the answers with `lean`.
 - **cLEAN: Estimate cost of sorries (no API calls)**: for the open Lean file, predicts tokens (with a range), dollars and the chance of passing for each sorry on each chosen model, and ranks the models by expected dollars per proof that compiles.
-- **cLEAN: Show cost and prediction report**: from the logs, each model's pass rate, dollars per solved proof, failures and latency, and how far off the predictions were.
+- **cLEAN: Show cost and prediction report**: from the cost history, each model's pass rate, dollars per solved proof, and how far off the predictions were.
 
 ## API keys
 
@@ -56,15 +55,25 @@ answer.
 Each proof attempt in the regression set is appended to
 `.clean-lean/cost-history.jsonl` with the prediction made before the call,
 the tokens and dollars it actually used, and Lean's verdict. Predictions start
-from Patrick's heuristic guess $h$ per sorry and are corrected by past runs of
-the same model: with $\mu$ and $\sigma$ the mean and spread of
-$\ln(t_{\text{actual}} / h)$, the typical run is $h e^{\mu}$ and the range is
-$h e^{\mu \pm \sigma}$. Until a model has three runs it borrows the
-calibration of all models, and with no runs at all the estimate is marked as
-an uncalibrated guess. The report then scores the predictions: bias, typical
-error factor, how often the actual tokens fell inside the range, and the
-Brier score of the predicted chance of passing. See
-[docs/measuring-and-predicting-cost.md](docs/measuring-and-predicting-cost.md).
+from a heuristic guess $h$ per sorry (longer, harder-looking declarations in
+bigger files cost more) and are corrected by past runs of the same model: with
+$\mu$ and $\sigma$ the mean and spread of $\ln(t_{\text{actual}} / h)$, the
+typical run is $h e^{\mu}$ and the range is $h e^{\mu \pm \sigma}$. Totals add
+up the expected value $h e^{\mu + \sigma^2/2}$, since a few runs cost far more
+than the typical one. Dollars use each model's input and output prices, and
+the chance of passing is $(s + 1) / (n + 2)$ for $s$ passes in $n$ runs. Until
+a model has three runs it borrows the calibration of all models, and with no
+runs at all the estimate is marked as an uncalibrated guess.
+
+The report scores the predictions: bias, typical error factor, how often the
+actual tokens fell inside the range (about 68% when calibrated), and the Brier
+score $\frac{1}{n}\sum_i (p_i - o_i)^2$ of the predicted chance of passing
+(0.25 is a coin flip).
+
+The regression problems are small, so a calibration learned on them will not
+carry over to Mathlib-sized proofs, and the starting guess assumes a
+multi-turn agent session, so the first predictions for one-call regression
+runs come out high until a few runs are logged.
 
 ## Keeping models current
 
