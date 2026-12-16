@@ -1,7 +1,7 @@
 {
   "name": "clean-lean",
   "displayName": "cLEAN",
-  "description": "",
+  "description": "Multi-provider agent orchestration for Lean 4 proving",
   "version": "0.0.1",
   "engines": {
     "vscode": "^1.146.0"
@@ -14,10 +14,38 @@
   "contributes": {
     "commands": [
       {
-        "command": "clean-lean.helloWorld",
-        "title": "Hello World"
+        "command": "clean-lean.showModels",
+        "title": "cLEAN: Show model registry and swarm"
+      },
+      {
+        "command": "clean-lean.testConnections",
+        "title": "cLEAN: Test provider connections"
+      },
+      {
+        "command": "clean-lean.runRegression",
+        "title": "cLEAN: Run Lean regression set"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "cLEAN",
+      "properties": {
+        "cleanLean.modelsConfig": {
+          "type": "string",
+          "default": "config/models.json",
+          "description": "Path, relative to the workspace folder, of the model registry. Falls back to the copy shipped with the extension."
+        },
+        "cleanLean.budgetUsd": {
+          "type": "number",
+          "default": 0,
+          "description": "Stop making model calls in a run once this much has been spent (USD). 0 means no limit."
+        },
+        "cleanLean.leanPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the lean executable. Empty uses lean on PATH."
+        }
+      }
+    }
   },
   "scripts": {
     "vscode:prepublish": "npm run package",
@@ -31,22 +59,27 @@
     "pretest": "npm run compile-tests && npm run compile && npm run lint",
     "check-types": "tsc --noEmit",
     "lint": "eslint src",
-    "test": "vscode-test"
+    "test": "vscode-test",
+    "test:unit": "tsc -p . --outDir out && node --test \"out/test/unit/*.spec.js\""
   },
   "devDependencies": {
-    "@types/vscode": "^1.146.0",
     "@types/mocha": "^10.0.10",
     "@types/node": "24.x",
-    "typescript-eslint": "^8.61.1",
-    "eslint": "^10.5.0",
+    "@types/vscode": "^1.146.0",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.0.0",
     "esbuild": "^0.28.1",
+    "eslint": "^10.5.0",
     "npm-run-all": "^4.1.5",
     "typescript": "^6.0.3",
-    "@vscode/test-cli": "^0.0.15",
-    "@vscode/test-electron": "^3.0.0"
+    "typescript-eslint": "^8.61.1"
   },
   "overrides": {
     "diff": "^8.0.4",
     "serialize-javascript": "^7.0.6"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "openai": "^7.75.0"
   }
 }

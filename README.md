@@ -1,71 +1,60 @@
-# clean-lean README
+# cLEAN
 
-This is the README for your extension "clean-lean". After writing up a brief description, we recommend including the following sections.
+A VS Code extension for running Lean 4 proving agents across more than one AI
+lab. This first piece is the multi-provider layer from the "Multiple Provider
+Orchestration" page: one config file of models, one adapter per API style,
+fallbacks across providers, a call log, the 12/4 swarm wired to models, and a
+small Lean regression set to check models with.
 
-## Features
+## Layout
 
-Describe specific features of your extension including screenshots of your extension in action. Image paths are relative to this README file.
+| Path | What it does |
+| --- | --- |
+| `config/models.json` | The model registry: providers, pinned model ids, prices, context size, tool and effort support, fallbacks, and the swarm layout. Change models here, not in code. |
+| `src/orchestration/types.ts` | Provider-neutral request and result types and the `ProviderAdapter` interface. |
+| `src/orchestration/providers/anthropic.ts` | Native Claude adapter (official `@anthropic-ai/sdk`). |
+| `src/orchestration/providers/openaiCompatible.ts` | One adapter for every OpenAI-style API (official `openai` SDK): OpenAI, Gemini's OpenAI endpoint, Mistral, OpenRouter, LiteLLM, self-hosted vLLM. |
+| `src/orchestration/registry.ts` | Loads and validates the config; resolves fallback chains. |
+| `src/orchestration/router.ts` | `Orchestrator`: calls a model by id, falls back on retryable errors, keeps a run budget, logs every call. |
+| `src/orchestration/cost.ts` | Per-call cost, $c = t_{in} p_{in} + t_{out} p_{out}$. |
+| `src/orchestration/swarm.ts` | Builds the confirmation manager, sub-managers M1..Mk and worker pools from config; `fanOut` runs a worker pool with a concurrency limit. |
+| `src/orchestration/lean.ts` | Checks answers with the Lean compiler and runs the regression set. |
+| `bench/lean/` | The Lean regression problems. |
 
-For example if there is an image subfolder under your extension project workspace:
+## Commands
 
-\!\[feature X\]\(images/feature-x.png\)
+- **cLEAN: Show model registry and swarm**: lists models, prices, fallbacks, which API keys are set, and the swarm tree (no API calls).
+- **cLEAN: Test provider connections**: one short call per chosen model (costs a little).
+- **cLEAN: Run Lean regression set**: sends each problem to each chosen model and checks the answers with `lean`.
 
-> Tip: Many popular extensions utilize animations. This is an excellent way to show off your extension! We recommend short, focused animations that are easy to follow.
+## API keys
 
-## Requirements
+Keys are read from environment variables named in `config/models.json`
+(`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`,
+`OPENROUTER_API_KEY`). They are never written to config or logs. Set them in
+the shell you launch VS Code from. A provider whose key is missing is skipped
+and its fallbacks are tried.
 
-If you have any requirements or dependencies, add a section describing those and how to install and configure them.
+## Settings
 
-## Extension Settings
+- `cleanLean.modelsConfig`: path of the registry, relative to the workspace (default `config/models.json`).
+- `cleanLean.budgetUsd`: stop calling models once a run has spent this much (0 means no limit).
+- `cleanLean.leanPath`: path to `lean` if it is not on PATH.
 
-Include if your extension adds any VS Code settings through the `contributes.configuration` extension point.
+Every call is appended to `.clean-lean/calls.jsonl` in the workspace: agent,
+provider, model, tokens, cost, latency, success, and whether Lean accepted the
+answer.
 
-For example:
+## Keeping models current
 
-This extension contributes the following settings:
+1. Update a model's id, price, and `verifiedOn` in `config/models.json` from its `source` page.
+2. Run **Show model registry** to catch config errors.
+3. Run **Run Lean regression set** on the changed model and compare with earlier results.
 
-* `myExtension.enable`: Enable/disable this extension.
-* `myExtension.thing`: Set to `blah` to do something.
+## Development
 
-## Known Issues
-
-Calling out known issues can help limit users opening duplicate issues against your extension.
-
-## Release Notes
-
-Users appreciate release notes as you update your extension.
-
-### 1.0.0
-
-Initial release of ...
-
-### 1.0.1
-
-Fixed issue #.
-
-### 1.1.0
-
-Added features X, Y, and Z.
-
----
-
-## Following extension guidelines
-
-Ensure that you've read through the extensions guidelines and follow the best practices for creating your extension.
-
-* [Extension Guidelines](https://code.visualstudio.com/api/references/extension-guidelines)
-
-## Working with Markdown
-
-You can author your README using Visual Studio Code. Here are some useful editor keyboard shortcuts:
-
-* Split the editor (`Cmd+\` on macOS or `Ctrl+\` on Windows and Linux).
-* Toggle preview (`Shift+Cmd+V` on macOS or `Shift+Ctrl+V` on Windows and Linux).
-* Press `Ctrl+Space` (Windows, Linux, macOS) to see a list of Markdown snippets.
-
-## For more information
-
-* [Visual Studio Code's Markdown Support](http://code.visualstudio.com/docs/languages/markdown)
-* [Markdown Syntax Reference](https://help.github.com/articles/markdown-here/Markdown-Cheatsheet/)
-
-**Enjoy!**
+```sh
+npm install
+npm run test:unit   # orchestration tests, no VS Code or API keys needed
+npm run compile     # type check, lint, bundle
+```
