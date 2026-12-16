@@ -18,14 +18,20 @@ small Lean regression set to check models with.
 | `src/orchestration/router.ts` | `Orchestrator`: calls a model by id, falls back on retryable errors, keeps a run budget, logs every call. |
 | `src/orchestration/cost.ts` | Per-call cost, $c = t_{in} p_{in} + t_{out} p_{out}$. |
 | `src/orchestration/swarm.ts` | Builds the confirmation manager, sub-managers M1..Mk and worker pools from config; `fanOut` runs a worker pool with a concurrency limit. |
-| `src/orchestration/lean.ts` | Checks answers with the Lean compiler and runs the regression set. |
+| `src/orchestration/lean.ts` | Checks answers with the Lean compiler and runs the regression set, logging a cost prediction before each call next to the result. |
+| `src/orchestration/sorries.ts` | Finds each `sorry` in a Lean file and the declaration it sits in. |
+| `src/orchestration/predict.ts` | Predicts tokens, dollars and the chance of passing per sorry and per model, calibrated from past runs (port of Patrick's `lean_cost.py`). |
+| `src/orchestration/measure.ts` | Scores runs: pass rate, dollars per solved proof, and how good the predictions were. |
 | `bench/lean/` | The Lean regression problems. |
+| `docs/measuring-and-predicting-cost.md` | Research notes behind the cost prediction and measurement, and how they map to the code. |
 
 ## Commands
 
 - **cLEAN: Show model registry and swarm**: lists models, prices, fallbacks, which API keys are set, and the swarm tree (no API calls).
 - **cLEAN: Test provider connections**: one short call per chosen model (costs a little).
 - **cLEAN: Run Lean regression set**: sends each problem to each chosen model and checks the answers with `lean`.
+- **cLEAN: Estimate cost of sorries (no API calls)**: for the open Lean file, predicts tokens (with a range), dollars and the chance of passing for each sorry on each chosen model, and ranks the models by expected dollars per proof that compiles.
+- **cLEAN: Show cost and prediction report**: from the logs, each model's pass rate, dollars per solved proof, failures and latency, and how far off the predictions were.
 
 ## API keys
 
@@ -44,6 +50,21 @@ and its fallbacks are tried.
 Every call is appended to `.clean-lean/calls.jsonl` in the workspace: agent,
 provider, model, tokens, cost, latency, success, and whether Lean accepted the
 answer.
+
+## Measuring and predicting cost
+
+Each proof attempt in the regression set is appended to
+`.clean-lean/cost-history.jsonl` with the prediction made before the call,
+the tokens and dollars it actually used, and Lean's verdict. Predictions start
+from Patrick's heuristic guess $h$ per sorry and are corrected by past runs of
+the same model: with $\mu$ and $\sigma$ the mean and spread of
+$\ln(t_{\text{actual}} / h)$, the typical run is $h e^{\mu}$ and the range is
+$h e^{\mu \pm \sigma}$. Until a model has three runs it borrows the
+calibration of all models, and with no runs at all the estimate is marked as
+an uncalibrated guess. The report then scores the predictions: bias, typical
+error factor, how often the actual tokens fell inside the range, and the
+Brier score of the predicted chance of passing. See
+[docs/measuring-and-predicting-cost.md](docs/measuring-and-predicting-cost.md).
 
 ## Keeping models current
 
