@@ -1,16 +1,20 @@
-import { ProviderError } from '../types';
+import { ProviderError } from '../types'; // our shared provider error type
 
-/**
- * Turn a status code into a ProviderError. "Retryable" here means another
- * model or provider might succeed: rate limits, outages, timeouts, a model the
- * host has dropped (404), or a key that is missing or refused for this one
- * provider. A malformed request (400, 422) would fail anywhere, so it is not.
- */
+// build our error from a status
+// retryable means another model might work
+// like rate limits outages and timeouts
+// also dropped models and bad keys
+// a malformed request fails everywhere
+// so 400 and 422 never retry
 export function fromStatus(provider: string, status: number | undefined, message: string): ProviderError {
+	// retry unless the request was bad
 	const retryable = status === undefined || !(status === 400 || status === 422);
+	// error text names the provider
 	return new ProviderError(`${provider}: ${message}`, provider, retryable, status);
 }
 
+// error for a missing api key
 export function missingKey(provider: string, env: string): ProviderError {
+	// another provider may still work
 	return new ProviderError(`${provider}: environment variable ${env} is not set`, provider, true);
 }
