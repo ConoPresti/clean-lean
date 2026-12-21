@@ -1,64 +1,65 @@
-/**
- * Provider-neutral types for multi-provider orchestration.
- *
- * Every lab (Anthropic, OpenAI, Google, Mistral, a gateway, or a self-hosted
- * open-weight prover) is reached through a ProviderAdapter that takes the same
- * request shape and returns the same result shape, so the router, the swarm
- * and the logs never depend on one provider's API.
- */
+// shared types used by every provider
+// every lab takes one request shape
+// and returns one result shape
+// so nothing depends on one provider
 
+// who wrote a chat message
 export type Role = 'user' | 'assistant';
 
+// one message in a conversation
 export interface ChatMessage {
-	role: Role;
-	content: string;
+	role: Role; // user or assistant
+	content: string; // the message text
 }
 
-/** Reasoning effort, mapped by each adapter to its provider's own setting. */
+// how hard the model should reason
+// adapters map it to provider settings
 export type Effort = 'low' | 'medium' | 'high';
 
+// everything we send for one call
 export interface CompletionRequest {
-	system?: string;
-	messages: ChatMessage[];
-	maxOutputTokens?: number;
-	effort?: Effort;
-	signal?: AbortSignal;
+	system?: string; // optional instructions for the model
+	messages: ChatMessage[]; // the conversation so far
+	maxOutputTokens?: number; // cap on tokens in the reply
+	effort?: Effort; // optional thinking effort level
+	signal?: AbortSignal; // lets the caller cancel the call
 }
 
-/** Token counts normalized across providers. */
+// token counts in one shared form
 export interface Usage {
-	inputTokens: number;
-	outputTokens: number;
+	inputTokens: number; // tokens we sent in
+	outputTokens: number; // tokens the model wrote back
 }
 
+// what one call gives back
 export interface CompletionResult {
-	text: string;
-	usage: Usage;
-	/** The model id the provider reports it actually used. */
+	text: string; // the reply text
+	usage: Usage; // tokens used by this call
+	// model the provider says it used
 	providerModel: string;
-	stopReason: string;
+	stopReason: string; // why the model stopped writing
 }
 
-/**
- * The one interface every provider implements. It is deliberately small: one
- * model turn in, one model turn out. Whether the agent loop around it is our
- * own or an existing harness (Claude Code, Mistral Vibe) is left open; a
- * harness can be wrapped as another ProviderAdapter.
- */
+// the one interface every provider implements
+// kept small one turn each way
+// harnesses like Claude Code fit too
 export interface ProviderAdapter {
-	readonly name: string;
+	readonly name: string; // name of this provider
+	// send one request and await reply
 	complete(model: string, request: CompletionRequest): Promise<CompletionResult>;
 }
 
-/** An error the router may answer by trying the next fallback model. */
+// error from a provider call
+// router may try the next model
 export class ProviderError extends Error {
+	// build an error with its details
 	constructor(
-		message: string,
-		readonly provider: string,
-		readonly retryable: boolean,
-		readonly status?: number,
+		message: string, // what went wrong
+		readonly provider: string, // which provider failed
+		readonly retryable: boolean, // true if another model might work
+		readonly status?: number, // http status code if any
 	) {
-		super(message);
-		this.name = 'ProviderError';
+		super(message); // set the normal error message
+		this.name = 'ProviderError'; // name shown in stack traces
 	}
 }
